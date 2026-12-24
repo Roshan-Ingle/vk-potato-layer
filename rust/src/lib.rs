@@ -3,7 +3,6 @@
 use ash::vk;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr};
-use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -301,13 +300,13 @@ unsafe extern "system" fn potato_create_instance(
         instance,
         b"vkDestroyInstance\0".as_ptr() as *const c_char,
     )
-    .map(|fp| std::mem::transmute::<vk::PFN_vkVoidFunction, vk::PFN_vkDestroyInstance>(fp));
+    .map(|fp| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkDestroyInstance>(fp));
 
     let next_create_device = next_gipa(
         instance,
         b"vkCreateDevice\0".as_ptr() as *const c_char,
     )
-    .map(|fp| std::mem::transmute::<vk::PFN_vkVoidFunction, vk::PFN_vkCreateDevice>(fp));
+    .map(|fp| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkCreateDevice>(fp));
 
     let key = dispatch_key(instance);
     if let Ok(mut map) = instance_map().lock() {
@@ -386,27 +385,27 @@ unsafe extern "system" fn potato_create_device(
         device,
         b"vkDestroyDevice\0".as_ptr() as *const c_char,
     )
-    .map(|fp| std::mem::transmute::<vk::PFN_vkVoidFunction, vk::PFN_vkDestroyDevice>(fp));
+    .map(|fp| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkDestroyDevice>(fp));
 
     let next_create_sampler = next_gdpa(
         device,
         b"vkCreateSampler\0".as_ptr() as *const c_char,
     )
-    .map(|fp| std::mem::transmute::<vk::PFN_vkVoidFunction, vk::PFN_vkCreateSampler>(fp));
+    .map(|fp| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkCreateSampler>(fp));
 
     let next_create_graphics_pipelines = next_gdpa(
         device,
         b"vkCreateGraphicsPipelines\0".as_ptr() as *const c_char,
     )
     .map(|fp| {
-        std::mem::transmute::<vk::PFN_vkVoidFunction, vk::PFN_vkCreateGraphicsPipelines>(fp)
+        std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkCreateGraphicsPipelines>(fp)
     });
 
     let next_create_swapchain_khr = next_gdpa(
         device,
         b"vkCreateSwapchainKHR\0".as_ptr() as *const c_char,
     )
-    .map(|fp| std::mem::transmute::<vk::PFN_vkVoidFunction, vk::PFN_vkCreateSwapchainKHR>(fp));
+    .map(|fp| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkCreateSwapchainKHR>(fp));
 
     let key = dispatch_key(device);
     if let Ok(mut map) = device_map().lock() {
@@ -620,8 +619,8 @@ unsafe extern "system" fn potato_create_swapchain_khr(
     if res == vk::Result::SUCCESS {
         let count = SWAPCHAIN_PATCH_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
         log_info(&format!(
-            "vkCreateSwapchainKHR patched (#{count}): FIFO + minImageCount=2 (was {:?}, {})",
-            orig.present_mode, orig.min_image_count
+            "vkCreateSwapchainKHR patched (#{count}): FIFO + minImageCount=2 (was mode={}, buffers={})",
+            orig.present_mode.as_raw(), orig.min_image_count
         ));
         return res;
     }
