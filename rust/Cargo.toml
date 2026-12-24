@@ -1,0 +1,19 @@
+[package]
+name = "vk-potato-layer"
+version = "1.0.0"
+edition = "2021"
+description = "Custom Android Vulkan intercept layer for Adreno 610 bandwidth and frame-pacing optimization"
+
+[lib]
+name = "VkLayer_potato"
+crate-type = ["cdylib"]
+
+[dependencies]
+ash = { version = "0.38.0", default-features = false }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

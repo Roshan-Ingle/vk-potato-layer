@@ -1,0 +1,95 @@
+name: Build VkPotato Layer APK (arm64-v8a)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27
+        run: |
+          sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Rust (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Build libVkLayer_potato.so (arm64-v8a)
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: |
+          TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="$TOOLCHAIN/llvm-ar"
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang"
+
+          cd rust
+          cargo build --release --target aarch64-linux-android
+          cd ..
+
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp rust/target/aarch64-linux-android/release/libVkLayer_potato.so app/src/main/jniLibs/arm64-v8a/libVkLayer_potato.so
+          ls -lh app/src/main/jniLibs/arm64-v8a/libVkLayer_potato.so
+
+          echo "=== Verifying exported Vulkan layer entry points ==="
+          "$TOOLCHAIN/llvm-nm" -D --defined-only app/src/main/jniLibs/arm64-v8a/libVkLayer_potato.so | grep -E "vkNegotiateLoaderLayerInterfaceVersion|vkGetInstanceProcAddr|vkGetDeviceProcAddr|vkEnumerateInstanceLayerProperties"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Assemble signed arm64-v8a APK
+        run: |
+          gradle assembleRelease --no-daemon
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/vk-potato-layer_arm64-v8a.apk
+          ls -lh dist/vk-potato-layer_arm64-v8a.apk
+          unzip -l dist/vk-potato-layer_arm64-v8a.apk | grep -E "libVkLayer_potato\.so|VkLayer_potato\.json"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vk-potato-layer-arm64-v8a
+          path: dist/vk-potato-layer_arm64-v8a.apk
+
+      - name: Publish GitHub Release v1.0.0
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "VkPotato Layer v1.0.0 (arm64-v8a)"
+          body: |
+            Custom Rust Vulkan intercept layer (`VK_LAYER_CUSTOM_POTATO` / `libVkLayer_potato.so`) packaged in a minimal `arm64-v8a` stub APK (`com.roshan.vklayer`) for Payback 3 (`net.apex_designs.pb3`) on Adreno 610 / Snapdragon 680.
+
+            ### Intercepted Vulkan Calls
+            - `vkCreateSampler`: Forces `mipLodBias >= +2.5` and disables Anisotropic Filtering (`anisotropyEnable = VK_FALSE`).
+            - `vkCreateGraphicsPipelines`: Forces `VK_SAMPLE_COUNT_1_BIT` (with safe fallback if renderpass strictly requires MSAA).
+            - `vkCreateSwapchainKHR`: Forces `VK_PRESENT_MODE_FIFO_KHR` + `minImageCount = 2` (with safe fallback if surface requires >2 images).
+
+            ### Activate via Shizuku (`rish`)
+            ```bash
+            rish -c "settings put global enable_gpu_debug_layers 1"
+            rish -c "settings put global gpu_debug_app net.apex_designs.pb3"
+            rish -c "settings put global gpu_debug_layer_app com.roshan.vklayer"
+            rish -c "settings put global gpu_debug_layers VK_LAYER_CUSTOM_POTATO"
+            ```
+          files: dist/vk-potato-layer_arm64-v8a.apk
